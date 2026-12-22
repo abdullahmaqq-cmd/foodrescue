@@ -5,16 +5,32 @@ export const Organization = new EntitySchema({
   tableName: "organizations",
   columns: {
     id: { primary: true, type: "int", generated: true },
+    owner_user_id: { type: "int" },
+    reviewed_by: { type: "int", nullable: true },
     name: { type: "varchar" },
-    type: { type: "varchar", default: "donor" }, // donor, ngo, beneficiary, volunteer_fleet
+    org_type: { type: "varchar", default: "donor" }, // donor or ngo
+    verification_status: { type: "varchar", default: "pending" }, // pending, approved, rejected, correction_requested
+    address: { type: "text", nullable: true },
     city: { type: "varchar", default: "Lahore" },
-    address: { type: "varchar", nullable: true },
     latitude: { type: "float", default: 31.5204 },
     longitude: { type: "float", default: 74.3587 },
-    capacityKg: { type: "float", default: 100 },
-    isVerified: { type: "boolean", default: false },
-    completedCount: { type: "int", default: 0 },
-    cancelledCount: { type: "int", default: 0 },
-    createdAt: { type: "timestamp", createDate: true }
+    capacity_kg: { type: "float", default: 100 },
+    created_at: { type: "timestamp", createDate: true },
+    updated_at: { type: "timestamp", updateDate: true }
+  },
+  relations: {
+    owner: {
+      type: "many-to-one",
+      target: "User",
+      joinColumn: { name: "owner_user_id" },
+      onDelete: "CASCADE"
+    },
+    reviewer: {
+      type: "many-to-one",
+      target: "User",
+      joinColumn: { name: "reviewed_by" },
+      nullable: true,
+      onDelete: "SET NULL"
+    }
   }
 });

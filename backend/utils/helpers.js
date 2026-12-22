@@ -1,6 +1,6 @@
 import { AppDataSource } from "../data-source.js";
 
-// Simple Haversine formula to calculate distance in km between two coordinates
+// Haversine formula to calculate distance in km between two coordinates
 export function calculateDistanceKm(lat1, lon1, lat2, lon2) {
   const toRad = (deg) => (deg * Math.PI) / 180;
   const R = 6371;
@@ -14,33 +14,30 @@ export function calculateDistanceKm(lat1, lon1, lat2, lon2) {
   return Number((R * c).toFixed(2));
 }
 
-// 1 kg of rescued food ≈ 2.5 meals
+// Estimated meal equivalent: 1 kg rescued food ≈ 2.5 meals
 export function calculateMeals(quantityKg) {
   return Math.max(0, Math.round(Number(quantityKg || 0) * 2.5));
 }
 
-export async function addAuditLog({ entityType, entityId, action, fromStatus, toStatus, actor, note }) {
-  const auditRepo = AppDataSource.getRepository("AuditLog");
-  const entry = auditRepo.create({
-    entityType,
-    entityId,
-    action,
-    fromStatus: fromStatus || null,
-    toStatus: toStatus || null,
-    actorId: actor ? actor.id : null,
-    note: note || ""
+export async function addAuditLog({ actorId, entityType, entityId, oldValue, newValue }) {
+  const repo = AppDataSource.getRepository("AuditLog");
+  const entry = repo.create({
+    actor_id: actorId || null,
+    entity_type: entityType,
+    entity_id: entityId,
+    old_value: oldValue !== undefined && oldValue !== null ? String(oldValue) : null,
+    new_value: newValue !== undefined && newValue !== null ? String(newValue) : null
   });
-  await auditRepo.save(entry);
+  await repo.save(entry);
 }
 
-export async function addNotification(userId, title, message, type = "info") {
+export async function addNotification(userId, message, type = "info") {
   if (!userId) return;
-  const notifRepo = AppDataSource.getRepository("Notification");
-  const entry = notifRepo.create({ userId, title, message, type, isRead: false });
-  await notifRepo.save(entry);
+  const repo = AppDataSource.getRepository("Notification");
+  await repo.save(repo.create({ user_id: userId, type, message, is_read: false }));
 }
 
-// Automatically mark expired or unsafe donations as Expired
+// Automatically mark expired donations
 export async function closeExpiredDonations() {
   const donationRepo = AppDataSource.getRepository("Donation");
   const donations = await donationRepo.find();
@@ -48,18 +45,16 @@ export async function closeExpiredDonations() {
   let closedCount = 0;
 
   for (const d of donations) {
-    if (d.status === "Available" && (new Date(d.pickupDeadline) < now || !d.isSafe)) {
+    if (d.status === "available" && new Date(d.pickup_deadline) < now) {
       const oldStatus = d.status;
-      d.status = d.isSafe ? "Expired" : "Closed-Unsafe";
+      d.status = "expired";
       await donationRepo.save(d);
       await addAuditLog({
-        entityType: "Donation",
+        actorId: null,
+        entityType: "donation",
         entityId: d.id,
-        action: "Auto-close listing",
-        fromStatus: oldStatus,
-        toStatus: d.status,
-        actor: null,
-        note: d.isSafe ? "Pickup deadline passed" : "Marked unsafe"
+        oldValue: oldStatus,
+        newValue: "expired"
       });
       closedCount++;
     }
@@ -67,48 +62,33 @@ export async function closeExpiredDonations() {
   return closedCount;
 }
 
-// Helper to format a normalized User (with organization relation) for API responses
-export function formatUser(u) {
-  if (!u) return null;
-  const { passwordHash, organization, ...rest } = u;
-  return {
-    ...rest,
-    organizationName: organization?.name || u.name,
-    city: organization?.city || "Lahore",
-    address: organization?.address || "",
-    latitude: organization?.latitude ?? 31.5204,
-    longitude: organization?.longitude ?? 74.3587,
-    capacityKg: organization?.capacityKg ?? 100,
-    completedCount: organization?.completedCount ?? 0,
-    cancelledCount: organization?.cancelledCount ?? 0
-  };
-}
-
-// Helper to format a normalized Donation (with donor.organization, category, safety) for API responses
+// Format a donation row into a clean response object for the React frontend
 export function formatDonation(d) {
-  if (!d) return null;
-  const org = d.donor?.organization;
+  const firstImage = d.images && d.images.length > 0 ? d.images[0].file_url : null;
   return {
     id: d.id,
-    donorId: d.donorId,
-    donorName: org?.name || d.donor?.name || "Unknown Donor",
-    title: d.title,
-    foodType: d.category?.name || "Cooked Meals",
-    categoryId: d.categoryId,
-    quantityKg: d.quantityKg,
-    remainingKg: d.remainingKg,
-    mealEquivalent: d.mealEquivalent,
-    preparationTime: d.preparationTime,
-    pickupDeadline: d.pickupDeadline,
-    allergens: d.safety?.allergens || "None",
-    handlingInstructions: d.safety?.handlingInstructions || "Keep covered and cool",
-    city: org?.city || "Lahore",
-    pickupAddress: org?.address || "",
-    latitude: org?.latitude ?? 31.5204,
-    longitude: org?.longitude ?? 74.3587,
-    photoUrl: d.photoUrl,
+    donorId: d.created_by,
+    donorOrgId: d.donor_org_id,
+    donorName: d.donor_org?.name || d.creator?.name || "Donor",
+    title: d.food_name,
+    food_name: d.food_name,
+    foodType: d.category,
+    category: d.category,
+    quantityKg: d.total_quantity,
+    remainingKg: d.remaining_quantity,
+    unit: d.unit || "kg",
+    mealEquivalent: calculateMeals(d.total_quantity),
+    preparationTime: d.prepared_at,
+    pickupDeadline: d.pickup_deadline,
+    expiresAt: d.expires_at,
+    allergens: d.allergens || "None",
+    handlingInstructions: d.handling_instructions || "Keep covered and cool",
+    city: d.city || "Lahore",
+    pickupAddress: d.pickup_address || "",
+    latitude: d.latitude ?? 31.5204,
+    longitude: d.longitude ?? 74.3587,
+    photoUrl: firstImage,
     status: d.status,
-    isSafe: d.isSafe,
-    createdAt: d.createdAt
+    createdAt: d.created_at
   };
 }

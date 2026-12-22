@@ -7,20 +7,11 @@ export const User = new EntitySchema({
     id: { primary: true, type: "int", generated: true },
     name: { type: "varchar" },
     email: { type: "varchar", unique: true },
-    passwordHash: { type: "varchar" },
-    role: { type: "varchar", default: "donor" },
+    password_hash: { type: "varchar" },
+    role: { type: "varchar", default: "donor" }, // donor, ngo, volunteer, beneficiary, admin
     phone: { type: "varchar", nullable: true },
-    organizationId: { type: "int", nullable: true },
-    isVerified: { type: "boolean", default: false },
-    createdAt: { type: "timestamp", createDate: true }
-  },
-  relations: {
-    organization: {
-      type: "many-to-one",
-      target: "Organization",
-      joinColumn: { name: "organizationId" },
-      nullable: true,
-      onDelete: "SET NULL"
-    }
+    is_active: { type: "boolean", default: true },
+    created_at: { type: "timestamp", createDate: true },
+    updated_at: { type: "timestamp", updateDate: true }
   }
 });

@@ -5,18 +5,18 @@ export const Notification = new EntitySchema({
   tableName: "notifications",
   columns: {
     id: { primary: true, type: "int", generated: true },
-    userId: { type: "int" },
-    title: { type: "varchar" },
-    message: { type: "varchar" },
+    user_id: { type: "int" },
     type: { type: "varchar", default: "info" },
-    isRead: { type: "boolean", default: false },
-    createdAt: { type: "timestamp", createDate: true }
+    message: { type: "varchar" },
+    is_read: { type: "boolean", default: false },
+    created_at: { type: "timestamp", createDate: true },
+    updated_at: { type: "timestamp", updateDate: true }
   },
   relations: {
     user: {
       type: "many-to-one",
       target: "User",
-      joinColumn: { name: "userId" },
+      joinColumn: { name: "user_id" },
       onDelete: "CASCADE"
     }
   }

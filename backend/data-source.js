@@ -2,27 +2,38 @@ import "reflect-metadata";
 import dotenv from "dotenv";
 import path from "path";
 import { DataSource } from "typeorm";
-import { Organization } from "./entity/Organization.js";
-import { FoodCategory } from "./entity/FoodCategory.js";
 import { User } from "./entity/User.js";
+import { Organization } from "./entity/Organization.js";
+import { OrganizationDocument } from "./entity/OrganizationDocument.js";
 import { Donation } from "./entity/Donation.js";
-import { DonationSafety } from "./entity/DonationSafety.js";
-import { PickupRequest } from "./entity/PickupRequest.js";
-import { AuditLog } from "./entity/AuditLog.js";
+import { DonationImage } from "./entity/DonationImage.js";
+import { DonationRequest } from "./entity/DonationRequest.js";
+import { Allocation } from "./entity/Allocation.js";
+import { Volunteer } from "./entity/Volunteer.js";
+import { Beneficiary } from "./entity/Beneficiary.js";
+import { Pickup } from "./entity/Pickup.js";
+import { DeliveryProof } from "./entity/DeliveryProof.js";
 import { Notification } from "./entity/Notification.js";
+import { AuditLog } from "./entity/AuditLog.js";
 
 dotenv.config();
 dotenv.config({ path: path.resolve("../.env.local") });
 
+// Exact 13-table ERD in parent-to-child order
 const entities = [
-  Organization,
-  FoodCategory,
   User,
+  Organization,
+  OrganizationDocument,
   Donation,
-  DonationSafety,
-  PickupRequest,
-  AuditLog,
-  Notification
+  DonationImage,
+  DonationRequest,
+  Allocation,
+  Volunteer,
+  Beneficiary,
+  Pickup,
+  DeliveryProof,
+  Notification,
+  AuditLog
 ];
 
 const dbConfig = process.env.DATABASE_URL

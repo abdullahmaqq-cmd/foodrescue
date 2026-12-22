@@ -5,20 +5,19 @@ export const AuditLog = new EntitySchema({
   tableName: "audit_logs",
   columns: {
     id: { primary: true, type: "int", generated: true },
-    entityType: { type: "varchar" },
-    entityId: { type: "int" },
-    action: { type: "varchar" },
-    fromStatus: { type: "varchar", nullable: true },
-    toStatus: { type: "varchar", nullable: true },
-    actorId: { type: "int", nullable: true },
-    note: { type: "varchar", nullable: true },
-    createdAt: { type: "timestamp", createDate: true }
+    actor_id: { type: "int", nullable: true },
+    entity_type: { type: "varchar" },
+    entity_id: { type: "int" },
+    old_value: { type: "varchar", nullable: true },
+    new_value: { type: "varchar", nullable: true },
+    created_at: { type: "timestamp", createDate: true },
+    updated_at: { type: "timestamp", updateDate: true }
   },
   relations: {
     actor: {
       type: "many-to-one",
       target: "User",
-      joinColumn: { name: "actorId" },
+      joinColumn: { name: "actor_id" },
       nullable: true,
       onDelete: "SET NULL"
     }
