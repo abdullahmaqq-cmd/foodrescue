@@ -1,0 +1,32 @@
+import React from 'react';
+import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { AuthProvider } from './context/AuthContext';
+import Layout from './components/Layout';
+import PrivateRoute from './components/PrivateRoute';
+import Home from './pages/Home';
+import Login from './pages/Login';
+import Donations from './pages/Donations';
+import Pickups from './pages/Pickups';
+import Admin from './pages/Admin';
+import Notifications from './pages/Notifications';
+
+function App() {
+  return (
+    <AuthProvider>
+      <BrowserRouter>
+        <Routes>
+          <Route path="/" element={<Layout />}>
+            <Route index element={<Home />} />
+            <Route path="login" element={<Login />} />
+            <Route path="donations" element={<Donations />} />
+            <Route path="pickups" element={<PrivateRoute><Pickups /></PrivateRoute>} />
+            <Route path="notifications" element={<PrivateRoute><Notifications /></PrivateRoute>} />
+            <Route path="admin" element={<PrivateRoute><Admin /></PrivateRoute>} />
+          </Route>
+        </Routes>
+      </BrowserRouter>
+    </AuthProvider>
+  );
+}
+
+export default App;

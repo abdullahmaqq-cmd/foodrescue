@@ -1,0 +1,98 @@
+{
+  "info": {
+    "name": "FoodRescue API Collection",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3000/api" },
+    { "key": "token", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Health Check",
+      "request": { "method": "GET", "url": "{{baseUrl}}/health" }
+    },
+    {
+      "name": "Register Donor",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Ali\",\n  \"email\": \"ali@foodrescue.local\",\n  \"password\": \"123456\",\n  \"role\": \"donor\",\n  \"organizationName\": \"Ali Catering\",\n  \"city\": \"Lahore\"\n}"
+        },
+        "url": "{{baseUrl}}/auth/register"
+      }
+    },
+    {
+      "name": "Login",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"ali@foodrescue.local\",\n  \"password\": \"123456\"\n}"
+        },
+        "url": "{{baseUrl}}/auth/login"
+      }
+    },
+    {
+      "name": "Get All Donations (Search/Filter/Sort)",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/donations?foodType=All&sort=expiry"
+      }
+    },
+    {
+      "name": "Create Donation",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{token}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Fresh Biryani Trays\",\n  \"foodType\": \"Cooked Meals\",\n  \"quantityKg\": 20,\n  \"pickupDeadline\": \"2026-12-30T20:00:00\",\n  \"city\": \"Lahore\",\n  \"allergens\": \"None\"\n}"
+        },
+        "url": "{{baseUrl}}/donations"
+      }
+    },
+    {
+      "name": "Smart Match Donation #1",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/donations/1/matches"
+      }
+    },
+    {
+      "name": "Reserve Donation (Partial Allocation)",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{token}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"donationId\": 1,\n  \"requestedKg\": 10,\n  \"pickupWindowStart\": \"Today 16:00\",\n  \"pickupWindowEnd\": \"Today 18:00\"\n}"
+        },
+        "url": "{{baseUrl}}/pickups"
+      }
+    },
+    {
+      "name": "Public Impact Dashboard",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/reports/public-impact"
+      }
+    },
+    {
+      "name": "Download Monthly CSV Report",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/reports/monthly-csv"
+      }
+    }
+  ]
+}
