@@ -3,6 +3,7 @@
   publish = "dist"
 
 [build.environment]
+  VITE_API_URL = "https://foodrescue-production-688666ad.up.railway.app/api"
   SECRETS_SCAN_OMIT_KEYS = "VITE_API_URL"
 
 [[redirects]]
