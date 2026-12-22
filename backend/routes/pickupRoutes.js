@@ -17,18 +17,44 @@ const ALLOWED_STATUSES = [
   "Failed"
 ];
 
-// List pickup requests
+function formatPickup(r) {
+  return {
+    id: r.id,
+    donationId: r.donationId,
+    donationTitle: r.donation?.title || `Donation #${r.donationId}`,
+    ngoId: r.ngoId,
+    ngoName: r.ngo?.organization?.name || r.ngo?.name || "NGO",
+    beneficiaryCenterId: r.beneficiaryCenterId,
+    beneficiaryCenterName: r.beneficiaryCenter?.name || "Direct Distribution",
+    volunteerId: r.volunteerId,
+    volunteerName: r.volunteer?.name || null,
+    requestedKg: r.requestedKg,
+    status: r.status,
+    pickupWindowStart: r.pickupWindowStart,
+    pickupWindowEnd: r.pickupWindowEnd,
+    pickupProofUrl: r.pickupProofUrl,
+    deliveryProofUrl: r.deliveryProofUrl,
+    cancelReason: r.cancelReason,
+    acknowledgmentCode: r.acknowledgmentCode,
+    createdAt: r.createdAt,
+    updatedAt: r.updatedAt
+  };
+}
+
+// List pickup requests with normalized joins
 router.get("/", authMiddleware, async (req, res) => {
   try {
     const repo = AppDataSource.getRepository("PickupRequest");
-    let requests = await repo.find();
+    let requests = await repo.find({
+      relations: ["donation", "ngo", "ngo.organization", "beneficiaryCenter", "volunteer"]
+    });
     if (req.user.role === "ngo") {
       requests = requests.filter((r) => r.ngoId === req.user.id);
     } else if (req.user.role === "volunteer") {
       requests = requests.filter((r) => r.volunteerId === req.user.id || r.status === "Accepted");
     }
     requests.sort((a, b) => b.id - a.id);
-    res.json(requests);
+    res.json(requests.map(formatPickup));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -42,7 +68,7 @@ router.post("/", authMiddleware, requireRoles("ngo", "admin"), async (req, res) 
     const userRepo = AppDataSource.getRepository("User");
     const pickupRepo = AppDataSource.getRepository("PickupRequest");
 
-    const ngo = await userRepo.findOne({ where: { id: req.user.id } });
+    const ngo = await userRepo.findOne({ where: { id: req.user.id }, relations: ["organization"] });
     if (req.user.role === "ngo" && (!ngo || !ngo.isVerified)) {
       return res.status(403).json({ error: "Your NGO must be verified by Admin before reserving donations." });
     }
@@ -58,18 +84,10 @@ router.post("/", authMiddleware, requireRoles("ngo", "admin"), async (req, res) 
       return res.status(400).json({ error: `Requested quantity must be between 1 and ${donation.remainingKg} kg` });
     }
 
-    let center = null;
-    if (beneficiaryCenterId) {
-      center = await userRepo.findOne({ where: { id: Number(beneficiaryCenterId) } });
-    }
-
     const request = pickupRepo.create({
       donationId: donation.id,
-      donationTitle: donation.title,
       ngoId: req.user.id,
-      ngoName: ngo?.organizationName || req.user.name,
-      beneficiaryCenterId: center ? center.id : null,
-      beneficiaryCenterName: center ? (center.organizationName || center.name) : "Direct Distribution",
+      beneficiaryCenterId: beneficiaryCenterId ? Number(beneficiaryCenterId) : null,
       requestedKg: qty,
       status: "Requested",
       pickupWindowStart: pickupWindowStart || "",
@@ -94,11 +112,15 @@ router.post("/", authMiddleware, requireRoles("ngo", "admin"), async (req, res) 
     await addNotification(
       donation.donorId,
       "New Pickup Request",
-      `${saved.ngoName} requested ${qty} kg of "${donation.title}".`,
+      `${ngo?.organization?.name || req.user.name} requested ${qty} kg of "${donation.title}".`,
       "pickup"
     );
 
-    res.status(201).json({ message: "Pickup request created", data: saved });
+    const full = await pickupRepo.findOne({
+      where: { id: saved.id },
+      relations: ["donation", "ngo", "ngo.organization", "beneficiaryCenter", "volunteer"]
+    });
+    res.status(201).json({ message: "Pickup request created", data: formatPickup(full) });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -115,8 +137,12 @@ router.patch("/:id/status", authMiddleware, async (req, res) => {
     const pickupRepo = AppDataSource.getRepository("PickupRequest");
     const donationRepo = AppDataSource.getRepository("Donation");
     const userRepo = AppDataSource.getRepository("User");
+    const orgRepo = AppDataSource.getRepository("Organization");
 
-    const pr = await pickupRepo.findOne({ where: { id: Number(req.params.id) } });
+    const pr = await pickupRepo.findOne({
+      where: { id: Number(req.params.id) },
+      relations: ["donation", "ngo", "ngo.organization"]
+    });
     if (!pr) return res.status(404).json({ error: "Pickup request not found" });
 
     const oldStatus = pr.status;
@@ -126,49 +152,44 @@ router.patch("/:id/status", authMiddleware, async (req, res) => {
       const vol = await userRepo.findOne({ where: { id: Number(volunteerId) } });
       if (vol) {
         pr.volunteerId = vol.id;
-        pr.volunteerName = vol.name;
-        await addNotification(vol.id, "Pickup Assigned", `You are assigned to pick up "${pr.donationTitle}".`, "assignment");
+        await addNotification(vol.id, "Pickup Assigned", `You are assigned to pick up "${pr.donation?.title || pr.donationId}".`, "assignment");
       }
     }
 
     if ((status === "Cancelled" || status === "Failed") && oldStatus !== "Cancelled" && oldStatus !== "Failed") {
       pr.cancelReason = cancelReason || "Not specified";
-      const donation = await donationRepo.findOne({ where: { id: pr.donationId } });
-      if (donation) {
-        donation.remainingKg = Number((donation.remainingKg + pr.requestedKg).toFixed(2));
-        donation.status = "Available";
-        await donationRepo.save(donation);
+      if (pr.donation) {
+        pr.donation.remainingKg = Number((pr.donation.remainingKg + pr.requestedKg).toFixed(2));
+        pr.donation.status = "Available";
+        await donationRepo.save(pr.donation);
       }
-      const ngo = await userRepo.findOne({ where: { id: pr.ngoId } });
-      if (ngo) {
-        ngo.cancelledCount = (ngo.cancelledCount || 0) + 1;
-        await userRepo.save(ngo);
+      if (pr.ngo?.organization) {
+        pr.ngo.organization.cancelledCount = (pr.ngo.organization.cancelledCount || 0) + 1;
+        await orgRepo.save(pr.ngo.organization);
       }
     }
 
     if (status === "Completed") {
       pr.acknowledgmentCode = `FR-ACK-${pr.id}-${Date.now().toString().slice(-4)}`;
-      const donation = await donationRepo.findOne({ where: { id: pr.donationId } });
-      if (donation) {
-        if (donation.remainingKg === 0) donation.status = "Completed";
-        await donationRepo.save(donation);
-        const donor = await userRepo.findOne({ where: { id: donation.donorId } });
-        if (donor) {
-          donor.completedCount = (donor.completedCount || 0) + 1;
-          await userRepo.save(donor);
+      if (pr.donation) {
+        if (pr.donation.remainingKg === 0) pr.donation.status = "Completed";
+        await donationRepo.save(pr.donation);
+        const donor = await userRepo.findOne({ where: { id: pr.donation.donorId }, relations: ["organization"] });
+        if (donor?.organization) {
+          donor.organization.completedCount = (donor.organization.completedCount || 0) + 1;
+          await orgRepo.save(donor.organization);
         }
       }
-      const ngo = await userRepo.findOne({ where: { id: pr.ngoId } });
-      if (ngo) {
-        ngo.completedCount = (ngo.completedCount || 0) + 1;
-        await userRepo.save(ngo);
+      if (pr.ngo?.organization) {
+        pr.ngo.organization.completedCount = (pr.ngo.organization.completedCount || 0) + 1;
+        await orgRepo.save(pr.ngo.organization);
       }
     }
 
-    const saved = await pickupRepo.save(pr);
+    await pickupRepo.save(pr);
     await addAuditLog({
       entityType: "PickupRequest",
-      entityId: saved.id,
+      entityId: pr.id,
       action: "Status changed",
       fromStatus: oldStatus,
       toStatus: status,
@@ -176,7 +197,11 @@ router.patch("/:id/status", authMiddleware, async (req, res) => {
       note: cancelReason || ""
     });
 
-    res.json({ message: "Status updated", data: saved });
+    const full = await pickupRepo.findOne({
+      where: { id: pr.id },
+      relations: ["donation", "ngo", "ngo.organization", "beneficiaryCenter", "volunteer"]
+    });
+    res.json({ message: "Status updated", data: formatPickup(full) });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -218,36 +243,35 @@ router.post("/:id/proof", authMiddleware, upload.single("proof"), async (req, re
 router.get("/volunteer/route", authMiddleware, async (req, res) => {
   try {
     const pickupRepo = AppDataSource.getRepository("PickupRequest");
-    const donationRepo = AppDataSource.getRepository("Donation");
     const userRepo = AppDataSource.getRepository("User");
 
-    const volunteer = await userRepo.findOne({ where: { id: req.user.id } });
-    const startLat = volunteer?.latitude || 31.5204;
-    const startLng = volunteer?.longitude || 74.3587;
+    const volunteer = await userRepo.findOne({ where: { id: req.user.id }, relations: ["organization"] });
+    const startLat = volunteer?.organization?.latitude ?? 31.5204;
+    const startLng = volunteer?.organization?.longitude ?? 74.3587;
 
-    const allRequests = await pickupRepo.find();
+    const allRequests = await pickupRepo.find({
+      relations: ["donation", "donation.donor", "donation.donor.organization"]
+    });
     const active = allRequests.filter(
       (r) => (r.volunteerId === req.user.id || req.user.role === "admin") &&
         ["Assigned", "Collected", "Accepted"].includes(r.status)
     );
 
-    const stops = [];
-    for (const r of active) {
-      const d = await donationRepo.findOne({ where: { id: r.donationId } });
-      if (d) {
-        stops.push({
+    const stops = active
+      .filter((r) => r.donation)
+      .map((r) => {
+        const org = r.donation.donor?.organization;
+        return {
           requestId: r.id,
-          donationTitle: d.title,
-          pickupAddress: d.pickupAddress || d.city,
-          latitude: d.latitude,
-          longitude: d.longitude,
+          donationTitle: r.donation.title,
+          pickupAddress: org?.address || org?.city || "Lahore",
+          latitude: org?.latitude ?? 31.5204,
+          longitude: org?.longitude ?? 74.3587,
           status: r.status,
           requestedKg: r.requestedKg
-        });
-      }
-    }
+        };
+      });
 
-    // Greedy nearest-neighbor order
     const ordered = [];
     let currentLat = startLat;
     let currentLng = startLng;

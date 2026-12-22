@@ -10,12 +10,15 @@ FoodRescue is a PERN-stack surplus food donation and distribution network connec
 4. **Beneficiary Center** — receives redistributed food allocations.
 5. **Admin** — verifies organizations, monitors urgent expiries, reviews audit logs, downloads monthly impact reports.
 
-## 3. Data Dictionary (PostgreSQL Tables)
-- **`users`**: `id` (PK), `name`, `email` (UNIQUE), `passwordHash`, `role`, `organizationName`, `phone`, `city`, `address`, `latitude`, `longitude`, `capacityKg`, `isVerified`, `completedCount`, `cancelledCount`, `createdAt`
-- **`donations`**: `id` (PK), `donorId` (FK -> users.id), `donorName`, `title`, `foodType`, `quantityKg`, `remainingKg`, `mealEquivalent`, `preparationTime`, `pickupDeadline`, `allergens`, `handlingInstructions`, `city`, `pickupAddress`, `latitude`, `longitude`, `photoUrl`, `status`, `isSafe`, `createdAt`
-- **`pickup_requests`**: `id` (PK), `donationId` (FK -> donations.id), `donationTitle`, `ngoId` (FK -> users.id), `ngoName`, `beneficiaryCenterId`, `beneficiaryCenterName`, `volunteerId`, `volunteerName`, `requestedKg`, `status`, `pickupWindowStart`, `pickupWindowEnd`, `pickupProofUrl`, `deliveryProofUrl`, `cancelReason`, `acknowledgmentCode`, `createdAt`, `updatedAt`
-- **`audit_logs`**: `id` (PK), `entityType`, `entityId`, `action`, `fromStatus`, `toStatus`, `actorId`, `actorName`, `note`, `createdAt`
-- **`notifications`**: `id` (PK), `userId` (FK -> users.id), `title`, `message`, `type`, `isRead`, `createdAt`
+## 3. Normalized Data Dictionary (3NF PostgreSQL Tables with PK/FK Relations)
+- **`organizations`**: `id` (PK), `name`, `type`, `city`, `address`, `latitude`, `longitude`, `capacityKg`, `isVerified`, `completedCount`, `cancelledCount`, `createdAt`
+- **`food_categories`**: `id` (PK), `name` (UNIQUE)
+- **`users`**: `id` (PK), `name`, `email` (UNIQUE), `passwordHash`, `role`, `phone`, `organizationId` (FK -> `organizations.id`), `isVerified`, `createdAt`
+- **`donations`**: `id` (PK), `donorId` (FK -> `users.id`), `categoryId` (FK -> `food_categories.id`), `title`, `quantityKg`, `remainingKg`, `mealEquivalent`, `preparationTime`, `pickupDeadline`, `photoUrl`, `status`, `isSafe`, `createdAt`
+- **`donation_safety`** (1:1): `id` (PK), `donationId` (UNIQUE FK -> `donations.id`), `allergens`, `handlingInstructions`, `storageTemp`
+- **`pickup_requests`**: `id` (PK), `donationId` (FK -> `donations.id`), `ngoId` (FK -> `users.id`), `beneficiaryCenterId` (FK -> `organizations.id`), `volunteerId` (FK -> `users.id`), `requestedKg`, `status`, `pickupWindowStart`, `pickupWindowEnd`, `pickupProofUrl`, `deliveryProofUrl`, `cancelReason`, `acknowledgmentCode`, `createdAt`, `updatedAt`
+- **`audit_logs`**: `id` (PK), `entityType`, `entityId`, `action`, `fromStatus`, `toStatus`, `actorId` (FK -> `users.id`), `note`, `createdAt`
+- **`notifications`**: `id` (PK), `userId` (FK -> `users.id`), `title`, `message`, `type`, `isRead`, `createdAt`
 
 ## 4. Major API Endpoints
 | Method | Endpoint | Description |

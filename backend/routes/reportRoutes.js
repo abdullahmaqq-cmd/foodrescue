@@ -1,7 +1,7 @@
 import express from "express";
 import { AppDataSource } from "../data-source.js";
 import { authMiddleware } from "../middleware/auth.js";
-import { calculateMeals } from "../utils/helpers.js";
+import { calculateMeals, formatDonation } from "../utils/helpers.js";
 
 const router = express.Router();
 
@@ -44,13 +44,25 @@ router.get("/public-impact", async (req, res) => {
   }
 });
 
-// Audit history
+// Audit history with actor join
 router.get("/audit-logs", authMiddleware, async (req, res) => {
   try {
     const repo = AppDataSource.getRepository("AuditLog");
-    const logs = await repo.find();
+    const logs = await repo.find({ relations: ["actor"] });
     logs.sort((a, b) => b.id - a.id);
-    res.json(logs.slice(0, 100));
+    const formatted = logs.slice(0, 100).map((l) => ({
+      id: l.id,
+      entityType: l.entityType,
+      entityId: l.entityId,
+      action: l.action,
+      fromStatus: l.fromStatus,
+      toStatus: l.toStatus,
+      actorId: l.actorId,
+      actorName: l.actor?.name || "System",
+      note: l.note,
+      createdAt: l.createdAt
+    }));
+    res.json(formatted);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -85,7 +97,10 @@ router.patch("/notifications/:id/read", authMiddleware, async (req, res) => {
 router.get("/monthly-csv", async (req, res) => {
   try {
     const donationRepo = AppDataSource.getRepository("Donation");
-    const donations = await donationRepo.find();
+    const rowsRaw = await donationRepo.find({
+      relations: ["donor", "donor.organization", "category", "safety"]
+    });
+    const donations = rowsRaw.map(formatDonation);
 
     const header = "ID,Title,FoodType,QuantityKg,RemainingKg,Meals,City,Status,PickupDeadline\n";
     const rows = donations

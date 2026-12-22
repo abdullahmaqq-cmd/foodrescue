@@ -7,7 +7,8 @@ import {
   addNotification,
   calculateDistanceKm,
   calculateMeals,
-  closeExpiredDonations
+  closeExpiredDonations,
+  formatDonation
 } from "../utils/helpers.js";
 
 const router = express.Router();
@@ -18,7 +19,11 @@ router.get("/", async (req, res) => {
     await closeExpiredDonations();
 
     const donationRepo = AppDataSource.getRepository("Donation");
-    let items = await donationRepo.find();
+    const rows = await donationRepo.find({
+      relations: ["donor", "donor.organization", "category", "safety"]
+    });
+
+    let items = rows.map(formatDonation);
 
     const { search, foodType, status, minQty, city, sort, lat, lng, maxDistance, page = 1, limit = 20 } = req.query;
 
@@ -82,9 +87,12 @@ router.get("/", async (req, res) => {
 router.get("/:id", async (req, res) => {
   try {
     const donationRepo = AppDataSource.getRepository("Donation");
-    const item = await donationRepo.findOne({ where: { id: Number(req.params.id) } });
+    const item = await donationRepo.findOne({
+      where: { id: Number(req.params.id) },
+      relations: ["donor", "donor.organization", "category", "safety"]
+    });
     if (!item) return res.status(404).json({ error: "Donation not found" });
-    res.json(item);
+    res.json(formatDonation(item));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -100,11 +108,7 @@ router.post("/", authMiddleware, requireRoles("donor", "admin"), upload.single("
       preparationTime,
       pickupDeadline,
       allergens,
-      handlingInstructions,
-      city,
-      pickupAddress,
-      latitude,
-      longitude
+      handlingInstructions
     } = req.body;
 
     if (!title || !quantityKg || !pickupDeadline) {
@@ -113,33 +117,47 @@ router.post("/", authMiddleware, requireRoles("donor", "admin"), upload.single("
 
     const qty = Number(quantityKg);
     const donationRepo = AppDataSource.getRepository("Donation");
+    const safetyRepo = AppDataSource.getRepository("DonationSafety");
+    const catRepo = AppDataSource.getRepository("FoodCategory");
     const userRepo = AppDataSource.getRepository("User");
-    const donor = await userRepo.findOne({ where: { id: req.user.id } });
+
+    const catName = foodType || "Cooked Meals";
+    let category = await catRepo.findOne({ where: { name: catName } });
+    if (!category) {
+      category = await catRepo.save(catRepo.create({ name: catName }));
+    }
 
     const photoUrl = req.file ? `/uploads/${req.file.filename}` : null;
 
     const donation = donationRepo.create({
       donorId: req.user.id,
-      donorName: donor?.organizationName || req.user.name,
+      categoryId: category.id,
       title,
-      foodType: foodType || "Cooked Meals",
       quantityKg: qty,
       remainingKg: qty,
       mealEquivalent: calculateMeals(qty),
       preparationTime: preparationTime || new Date().toISOString().slice(0, 16),
       pickupDeadline: new Date(pickupDeadline),
-      allergens: allergens || "None",
-      handlingInstructions: handlingInstructions || "Keep covered and cool",
-      city: city || donor?.city || "Lahore",
-      pickupAddress: pickupAddress || donor?.address || "",
-      latitude: Number(latitude) || donor?.latitude || 31.5204,
-      longitude: Number(longitude) || donor?.longitude || 74.3587,
       photoUrl,
       status: "Available",
       isSafe: true
     });
 
     const saved = await donationRepo.save(donation);
+
+    // Save 1:1 DonationSafety record
+    await safetyRepo.save(safetyRepo.create({
+      donationId: saved.id,
+      allergens: allergens || "None",
+      handlingInstructions: handlingInstructions || "Keep covered and cool"
+    }));
+
+    const full = await donationRepo.findOne({
+      where: { id: saved.id },
+      relations: ["donor", "donor.organization", "category", "safety"]
+    });
+    const formatted = formatDonation(full);
+
     await addAuditLog({
       entityType: "Donation",
       entityId: saved.id,
@@ -149,19 +167,19 @@ router.post("/", authMiddleware, requireRoles("donor", "admin"), upload.single("
       note: `${saved.quantityKg} kg (${saved.mealEquivalent} meals)`
     });
 
-    // Notify verified NGOs about new donation
+    // Notify NGOs about new donation
     const allUsers = await userRepo.find();
     const ngos = allUsers.filter((u) => u.role === "ngo");
     for (const ngo of ngos) {
       await addNotification(
         ngo.id,
         "New Nearby Donation",
-        `${saved.title} (${saved.quantityKg} kg) posted by ${saved.donorName} in ${saved.city}.`,
+        `${formatted.title} (${formatted.quantityKg} kg) posted by ${formatted.donorName} in ${formatted.city}.`,
         "donation"
       );
     }
 
-    res.status(201).json({ message: "Donation created", data: saved });
+    res.status(201).json({ message: "Donation created", data: formatted });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -200,16 +218,24 @@ router.get("/:id/matches", async (req, res) => {
   try {
     const donationRepo = AppDataSource.getRepository("Donation");
     const userRepo = AppDataSource.getRepository("User");
-    const donation = await donationRepo.findOne({ where: { id: Number(req.params.id) } });
-    if (!donation) return res.status(404).json({ error: "Donation not found" });
+    const rawDonation = await donationRepo.findOne({
+      where: { id: Number(req.params.id) },
+      relations: ["donor", "donor.organization", "category", "safety"]
+    });
+    if (!rawDonation) return res.status(404).json({ error: "Donation not found" });
+    const donation = formatDonation(rawDonation);
 
-    const users = await userRepo.find();
+    const users = await userRepo.find({ relations: ["organization"] });
     const ngos = users.filter((u) => u.role === "ngo");
     const hoursLeft = Math.max(0.5, (new Date(donation.pickupDeadline) - new Date()) / 3600000);
 
     const matches = ngos.map((ngo) => {
-      const distanceKm = calculateDistanceKm(donation.latitude, donation.longitude, ngo.latitude, ngo.longitude);
-      const capacityFit = ngo.capacityKg >= donation.remainingKg ? 100 : Math.round((ngo.capacityKg / donation.remainingKg) * 100);
+      const org = ngo.organization;
+      const lat = org?.latitude ?? 31.5204;
+      const lng = org?.longitude ?? 74.3587;
+      const cap = org?.capacityKg ?? 100;
+      const distanceKm = calculateDistanceKm(donation.latitude, donation.longitude, lat, lng);
+      const capacityFit = cap >= donation.remainingKg ? 100 : Math.round((cap / donation.remainingKg) * 100);
       const distanceScore = Math.max(0, 100 - distanceKm * 5);
       const verifiedBonus = ngo.isVerified ? 15 : 0;
       const urgencyBonus = hoursLeft < 6 ? 10 : 0;
@@ -217,10 +243,10 @@ router.get("/:id/matches", async (req, res) => {
 
       return {
         ngoId: ngo.id,
-        ngoName: ngo.organizationName || ngo.name,
-        city: ngo.city,
+        ngoName: org?.name || ngo.name,
+        city: org?.city || "Lahore",
         isVerified: ngo.isVerified,
-        capacityKg: ngo.capacityKg,
+        capacityKg: cap,
         distanceKm,
         score
       };

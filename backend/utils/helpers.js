@@ -28,7 +28,6 @@ export async function addAuditLog({ entityType, entityId, action, fromStatus, to
     fromStatus: fromStatus || null,
     toStatus: toStatus || null,
     actorId: actor ? actor.id : null,
-    actorName: actor ? actor.name : "System",
     note: note || ""
   });
   await auditRepo.save(entry);
@@ -66,4 +65,50 @@ export async function closeExpiredDonations() {
     }
   }
   return closedCount;
+}
+
+// Helper to format a normalized User (with organization relation) for API responses
+export function formatUser(u) {
+  if (!u) return null;
+  const { passwordHash, organization, ...rest } = u;
+  return {
+    ...rest,
+    organizationName: organization?.name || u.name,
+    city: organization?.city || "Lahore",
+    address: organization?.address || "",
+    latitude: organization?.latitude ?? 31.5204,
+    longitude: organization?.longitude ?? 74.3587,
+    capacityKg: organization?.capacityKg ?? 100,
+    completedCount: organization?.completedCount ?? 0,
+    cancelledCount: organization?.cancelledCount ?? 0
+  };
+}
+
+// Helper to format a normalized Donation (with donor.organization, category, safety) for API responses
+export function formatDonation(d) {
+  if (!d) return null;
+  const org = d.donor?.organization;
+  return {
+    id: d.id,
+    donorId: d.donorId,
+    donorName: org?.name || d.donor?.name || "Unknown Donor",
+    title: d.title,
+    foodType: d.category?.name || "Cooked Meals",
+    categoryId: d.categoryId,
+    quantityKg: d.quantityKg,
+    remainingKg: d.remainingKg,
+    mealEquivalent: d.mealEquivalent,
+    preparationTime: d.preparationTime,
+    pickupDeadline: d.pickupDeadline,
+    allergens: d.safety?.allergens || "None",
+    handlingInstructions: d.safety?.handlingInstructions || "Keep covered and cool",
+    city: org?.city || "Lahore",
+    pickupAddress: org?.address || "",
+    latitude: org?.latitude ?? 31.5204,
+    longitude: org?.longitude ?? 74.3587,
+    photoUrl: d.photoUrl,
+    status: d.status,
+    isSafe: d.isSafe,
+    createdAt: d.createdAt
+  };
 }

@@ -2,11 +2,11 @@ import express from "express";
 import bcrypt from "bcryptjs";
 import { AppDataSource } from "../data-source.js";
 import { createToken, authMiddleware, requireRoles } from "../middleware/auth.js";
-import { addAuditLog } from "../utils/helpers.js";
+import { addAuditLog, formatUser } from "../utils/helpers.js";
 
 const router = express.Router();
 
-// Register a new user (donor, ngo, volunteer, beneficiary, admin)
+// Register a new user and linked organization
 router.post("/register", async (req, res) => {
   try {
     const { name, email, password, role, organizationName, phone, city, address, latitude, longitude, capacityKg } = req.body;
@@ -17,10 +17,27 @@ router.post("/register", async (req, res) => {
     const finalRole = allowedRoles.includes(role) ? role : "donor";
 
     const userRepo = AppDataSource.getRepository("User");
+    const orgRepo = AppDataSource.getRepository("Organization");
+
     const existing = await userRepo.findOne({ where: { email: email.toLowerCase() } });
     if (existing) {
       return res.status(409).json({ error: "Email already registered" });
     }
+
+    const isVerified = finalRole === "admin" || finalRole === "volunteer";
+
+    // Create normalized Organization record
+    const org = orgRepo.create({
+      name: organizationName || name,
+      type: finalRole,
+      city: city || "Lahore",
+      address: address || "",
+      latitude: Number(latitude) || 31.5204,
+      longitude: Number(longitude) || 74.3587,
+      capacityKg: Number(capacityKg) || 100,
+      isVerified
+    });
+    const savedOrg = await orgRepo.save(org);
 
     const passwordHash = await bcrypt.hash(password, 10);
     const user = userRepo.create({
@@ -28,17 +45,14 @@ router.post("/register", async (req, res) => {
       email: email.toLowerCase(),
       passwordHash,
       role: finalRole,
-      organizationName: organizationName || name,
       phone: phone || "",
-      city: city || "Lahore",
-      address: address || "",
-      latitude: Number(latitude) || 31.5204,
-      longitude: Number(longitude) || 74.3587,
-      capacityKg: Number(capacityKg) || 100,
-      isVerified: finalRole === "admin" || finalRole === "volunteer" ? true : false
+      organizationId: savedOrg.id,
+      isVerified
     });
 
     const saved = await userRepo.save(user);
+    saved.organization = savedOrg;
+
     await addAuditLog({
       entityType: "User",
       entityId: saved.id,
@@ -49,8 +63,7 @@ router.post("/register", async (req, res) => {
     });
 
     const token = createToken(saved);
-    const { passwordHash: _, ...safeUser } = saved;
-    res.status(201).json({ message: "Registered successfully", token, user: safeUser });
+    res.status(201).json({ message: "Registered successfully", token, user: formatUser(saved) });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -65,7 +78,10 @@ router.post("/login", async (req, res) => {
     }
 
     const userRepo = AppDataSource.getRepository("User");
-    const user = await userRepo.findOne({ where: { email: email.toLowerCase() } });
+    const user = await userRepo.findOne({
+      where: { email: email.toLowerCase() },
+      relations: ["organization"]
+    });
     if (!user) {
       return res.status(401).json({ error: "Invalid email or password" });
     }
@@ -76,8 +92,7 @@ router.post("/login", async (req, res) => {
     }
 
     const token = createToken(user);
-    const { passwordHash: _, ...safeUser } = user;
-    res.json({ message: "Login successful", token, user: safeUser });
+    res.json({ message: "Login successful", token, user: formatUser(user) });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -87,24 +102,25 @@ router.post("/login", async (req, res) => {
 router.get("/me", authMiddleware, async (req, res) => {
   try {
     const userRepo = AppDataSource.getRepository("User");
-    const user = await userRepo.findOne({ where: { id: req.user.id } });
+    const user = await userRepo.findOne({
+      where: { id: req.user.id },
+      relations: ["organization"]
+    });
     if (!user) return res.status(404).json({ error: "User not found" });
-    const { passwordHash: _, ...safeUser } = user;
-    res.json(safeUser);
+    res.json(formatUser(user));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-// List users (filtered by role optional)
+// List users with organization join
 router.get("/users", authMiddleware, async (req, res) => {
   try {
     const userRepo = AppDataSource.getRepository("User");
-    const users = await userRepo.find();
+    const users = await userRepo.find({ relations: ["organization"] });
     const roleFilter = req.query.role;
     const filtered = roleFilter ? users.filter((u) => u.role === roleFilter) : users;
-    const safeUsers = filtered.map(({ passwordHash, ...rest }) => rest);
-    res.json(safeUsers);
+    res.json(filtered.map(formatUser));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -114,25 +130,34 @@ router.get("/users", authMiddleware, async (req, res) => {
 router.patch("/users/:id/verify", authMiddleware, requireRoles("admin"), async (req, res) => {
   try {
     const userRepo = AppDataSource.getRepository("User");
-    const user = await userRepo.findOne({ where: { id: Number(req.params.id) } });
+    const orgRepo = AppDataSource.getRepository("Organization");
+    const user = await userRepo.findOne({
+      where: { id: Number(req.params.id) },
+      relations: ["organization"]
+    });
     if (!user) return res.status(404).json({ error: "User not found" });
 
     const oldState = user.isVerified ? "Verified" : "Pending";
-    user.isVerified = req.body.isVerified !== undefined ? Boolean(req.body.isVerified) : true;
-    const saved = await userRepo.save(user);
+    const nextVerified = req.body.isVerified !== undefined ? Boolean(req.body.isVerified) : true;
+    user.isVerified = nextVerified;
+    await userRepo.save(user);
+
+    if (user.organization) {
+      user.organization.isVerified = nextVerified;
+      await orgRepo.save(user.organization);
+    }
 
     await addAuditLog({
       entityType: "User",
-      entityId: saved.id,
+      entityId: user.id,
       action: "Organization verification updated",
       fromStatus: oldState,
-      toStatus: saved.isVerified ? "Verified" : "Pending",
+      toStatus: user.isVerified ? "Verified" : "Pending",
       actor: req.user,
       note: req.body.note || ""
     });
 
-    const { passwordHash: _, ...safeUser } = saved;
-    res.json({ message: "Verification updated", user: safeUser });
+    res.json({ message: "Verification updated", user: formatUser(user) });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

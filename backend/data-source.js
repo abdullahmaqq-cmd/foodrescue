@@ -1,8 +1,11 @@
 import "reflect-metadata";
 import dotenv from "dotenv";
 import { DataSource } from "typeorm";
+import { Organization } from "./entity/Organization.js";
+import { FoodCategory } from "./entity/FoodCategory.js";
 import { User } from "./entity/User.js";
 import { Donation } from "./entity/Donation.js";
+import { DonationSafety } from "./entity/DonationSafety.js";
 import { PickupRequest } from "./entity/PickupRequest.js";
 import { AuditLog } from "./entity/AuditLog.js";
 import { Notification } from "./entity/Notification.js";
@@ -18,5 +21,14 @@ export const AppDataSource = new DataSource({
   database: process.env.DB_NAME || "foodrescue",
   synchronize: true,
   logging: false,
-  entities: [User, Donation, PickupRequest, AuditLog, Notification]
+  entities: [
+    Organization,
+    FoodCategory,
+    User,
+    Donation,
+    DonationSafety,
+    PickupRequest,
+    AuditLog,
+    Notification
+  ]
 });

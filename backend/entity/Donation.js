@@ -4,81 +4,38 @@ export const Donation = new EntitySchema({
   name: "Donation",
   tableName: "donations",
   columns: {
-    id: {
-      primary: true,
-      type: "int",
-      generated: true
+    id: { primary: true, type: "int", generated: true },
+    donorId: { type: "int" },
+    categoryId: { type: "int", nullable: true },
+    title: { type: "varchar" },
+    quantityKg: { type: "float" },
+    remainingKg: { type: "float" },
+    mealEquivalent: { type: "int", default: 0 },
+    preparationTime: { type: "varchar", nullable: true },
+    pickupDeadline: { type: "timestamp" },
+    photoUrl: { type: "varchar", nullable: true },
+    status: { type: "varchar", default: "Available" },
+    isSafe: { type: "boolean", default: true },
+    createdAt: { type: "timestamp", createDate: true }
+  },
+  relations: {
+    donor: {
+      type: "many-to-one",
+      target: "User",
+      joinColumn: { name: "donorId" },
+      onDelete: "CASCADE"
     },
-    donorId: {
-      type: "int"
+    category: {
+      type: "many-to-one",
+      target: "FoodCategory",
+      joinColumn: { name: "categoryId" },
+      nullable: true,
+      onDelete: "SET NULL"
     },
-    donorName: {
-      type: "varchar",
-      nullable: true
-    },
-    title: {
-      type: "varchar"
-    },
-    foodType: {
-      type: "varchar",
-      default: "Cooked Meals"
-    },
-    quantityKg: {
-      type: "float"
-    },
-    remainingKg: {
-      type: "float"
-    },
-    mealEquivalent: {
-      type: "int",
-      default: 0
-    },
-    preparationTime: {
-      type: "varchar",
-      nullable: true
-    },
-    pickupDeadline: {
-      type: "timestamp"
-    },
-    allergens: {
-      type: "varchar",
-      nullable: true
-    },
-    handlingInstructions: {
-      type: "varchar",
-      nullable: true
-    },
-    city: {
-      type: "varchar",
-      default: "Lahore"
-    },
-    pickupAddress: {
-      type: "varchar",
-      nullable: true
-    },
-    latitude: {
-      type: "float",
-      default: 31.5204
-    },
-    longitude: {
-      type: "float",
-      default: 74.3587
-    },
-    photoUrl: {
-      type: "varchar",
-      nullable: true
-    },
-    status: {
-      type: "varchar",
-      default: "Available"
-    },
-    isSafe: {
-      type: "boolean",
-      default: true
-    },
-    createdAt: {
-      type: "timestamp",
-      createDate: true
+    safety: {
+      type: "one-to-one",
+      target: "DonationSafety",
+      inverseSide: "donation"
     }
   }
 });
