@@ -244,4 +244,50 @@ router.get("/volunteer/route", authMiddleware, async (req, res) => {
   }
 });
 
+// List volunteers & availability (Module 3 - Taha)
+router.get("/volunteers", authMiddleware, async (req, res) => {
+  try {
+    const vols = await AppDataSource.getRepository("Volunteer").find({ relations: ["user"] });
+    res.json(vols.map((v) => ({
+      id: v.id,
+      userId: v.user_id,
+      name: v.user?.name || "Volunteer",
+      vehicleType: v.vehicle_type,
+      isAvailable: v.is_available
+    })));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// List & add beneficiary distribution centers (Module 3 - Taha)
+router.get("/beneficiaries", authMiddleware, async (req, res) => {
+  try {
+    const rows = await AppDataSource.getRepository("Beneficiary").find();
+    res.json(rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.post("/beneficiaries", authMiddleware, requireRoles("admin", "ngo", "beneficiary"), async (req, res) => {
+  try {
+    const { name, contactPerson, address, city, latitude, longitude } = req.body;
+    if (!name) return res.status(400).json({ error: "Center name is required" });
+    const saved = await AppDataSource.getRepository("Beneficiary").save(
+      AppDataSource.getRepository("Beneficiary").create({
+        name,
+        contact_person: contactPerson || "",
+        address: address || "",
+        city: city || "Lahore",
+        latitude: Number(latitude) || 31.5204,
+        longitude: Number(longitude) || 74.3587
+      })
+    );
+    res.status(201).json({ message: "Beneficiary center added", data: saved });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 export default router;

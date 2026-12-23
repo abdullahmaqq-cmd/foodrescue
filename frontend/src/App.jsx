@@ -9,6 +9,7 @@ import Donations from './pages/Donations';
 import Pickups from './pages/Pickups';
 import Admin from './pages/Admin';
 import Notifications from './pages/Notifications';
+import Profile from './pages/Profile';
 
 function App() {
   return (
@@ -21,6 +22,7 @@ function App() {
             <Route path="donations" element={<Donations />} />
             <Route path="pickups" element={<PrivateRoute><Pickups /></PrivateRoute>} />
             <Route path="notifications" element={<PrivateRoute><Notifications /></PrivateRoute>} />
+            <Route path="profile" element={<PrivateRoute><Profile /></PrivateRoute>} />
             <Route path="admin" element={<PrivateRoute><Admin /></PrivateRoute>} />
           </Route>
         </Routes>

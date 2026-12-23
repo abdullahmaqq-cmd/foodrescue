@@ -245,6 +245,15 @@ function Donations() {
                   <button className="btn btn-small" onClick={() => handleReserve(d)}>Reserve</button>
                 )}
                 <button className="btn btn-secondary btn-small" onClick={() => handleSmartMatch(d.id)}>Smart Match</button>
+                <a
+                  href={`https://www.openstreetmap.org/?mlat=${d.latitude}&mlon=${d.longitude}#map=15/${d.latitude}/${d.longitude}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="btn btn-secondary btn-small"
+                  style={{ textDecoration: 'none' }}
+                >
+                  View Map
+                </a>
               </div>
             </div>
           ))}

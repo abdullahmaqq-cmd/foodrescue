@@ -5,15 +5,18 @@ function Admin() {
   const { token } = useAuth();
   const [users, setUsers] = useState([]);
   const [logs, setLogs] = useState([]);
+  const [perf, setPerf] = useState(null);
   const [message, setMessage] = useState('');
 
   async function loadAll() {
-    const [uRes, lRes] = await Promise.all([
+    const [uRes, lRes, pRes] = await Promise.all([
       fetch(`${API_URL}/auth/users`, { headers: { Authorization: `Bearer ${token}` } }),
-      fetch(`${API_URL}/reports/audit-logs`, { headers: { Authorization: `Bearer ${token}` } })
+      fetch(`${API_URL}/reports/audit-logs`, { headers: { Authorization: `Bearer ${token}` } }),
+      fetch(`${API_URL}/reports/fulfilment-performance`)
     ]);
     setUsers(await uRes.json());
     setLogs(await lRes.json());
+    setPerf(await pRes.json());
   }
 
   useEffect(() => {
@@ -38,6 +41,25 @@ function Admin() {
   return (
     <div>
       {message && <div className="success-box">{message}</div>}
+
+      {perf && (
+        <div className="card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+            <h3>Report 2: Pickup &amp; Fulfilment Performance</h3>
+            <button className="btn btn-secondary btn-small" onClick={() => window.print()}>Print Report</button>
+          </div>
+          <div className="grid" style={{ marginTop: '10px', marginBottom: 0 }}>
+            <div><strong>Total Pickups:</strong> {perf.totalPickups}</div>
+            <div><strong>Completed:</strong> {perf.completed}</div>
+            <div><strong>Cancelled:</strong> {perf.cancelled}</div>
+            <div><strong>Failed:</strong> {perf.failed}</div>
+            <div><strong>Completion Rate:</strong> {perf.completionRatePercent}%</div>
+          </div>
+          <small style={{ display: 'block', marginTop: '8px' }}>
+            Estimated meal-equivalent formula used across reports: 1 kg rescued food &asymp; 2.5 meals (estimate).
+          </small>
+        </div>
+      )}
 
       <div className="card">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

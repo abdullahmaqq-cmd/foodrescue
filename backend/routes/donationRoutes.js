@@ -154,4 +154,42 @@ router.get("/:id/matches", async (req, res) => {
   }
 });
 
+// Edit a donation listing (Module 2 - Abdullah)
+router.put("/:id", authMiddleware, requireRoles("donor", "admin"), async (req, res) => {
+  try {
+    const donationRepo = AppDataSource.getRepository("Donation");
+    const d = await donationRepo.findOne({ where: { id: Number(req.params.id) } });
+    if (!d) return res.status(404).json({ error: "Donation not found" });
+    if (req.user.role !== "admin" && d.created_by !== req.user.id) {
+      return res.status(403).json({ error: "Only the listing owner or admin can edit" });
+    }
+    const oldVal = `${d.food_name}:${d.status}`;
+    if (req.body.title) d.food_name = req.body.title;
+    if (req.body.allergens !== undefined) d.allergens = req.body.allergens;
+    if (req.body.handlingInstructions !== undefined) d.handling_instructions = req.body.handlingInstructions;
+    if (req.body.status) d.status = req.body.status;
+    await donationRepo.save(d);
+    await addAuditLog({ actorId: req.user.id, entityType: "donation", entityId: d.id, oldValue: oldVal, newValue: `${d.food_name}:${d.status}` });
+    res.json({ message: "Donation updated", data: d });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Close or mark a donation unsafe (Module 2 - Abdullah)
+router.patch("/:id/close", authMiddleware, requireRoles("donor", "admin"), async (req, res) => {
+  try {
+    const donationRepo = AppDataSource.getRepository("Donation");
+    const d = await donationRepo.findOne({ where: { id: Number(req.params.id) } });
+    if (!d) return res.status(404).json({ error: "Donation not found" });
+    const oldStatus = d.status;
+    d.status = req.body.status === "unsafe" ? "unsafe" : "closed";
+    await donationRepo.save(d);
+    await addAuditLog({ actorId: req.user.id, entityType: "donation", entityId: d.id, oldValue: oldStatus, newValue: d.status });
+    res.json({ message: `Donation marked ${d.status}`, data: d });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 export default router;

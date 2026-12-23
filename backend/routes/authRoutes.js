@@ -193,4 +193,48 @@ router.patch("/users/:id/verify", authMiddleware, requireRoles("admin"), async (
   }
 });
 
+// Get & update logged-in user profile (Module 1 - Hamdan)
+router.get("/profile", authMiddleware, async (req, res) => {
+  try {
+    const user = await AppDataSource.getRepository("User").findOne({ where: { id: req.user.id } });
+    const org = await AppDataSource.getRepository("Organization").findOne({ where: { owner_user_id: req.user.id } });
+    if (!user) return res.status(404).json({ error: "User not found" });
+    res.json({
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+      phone: user.phone || "",
+      organization: org || null
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.put("/profile", authMiddleware, async (req, res) => {
+  try {
+    const userRepo = AppDataSource.getRepository("User");
+    const orgRepo = AppDataSource.getRepository("Organization");
+    const user = await userRepo.findOne({ where: { id: req.user.id } });
+    if (!user) return res.status(404).json({ error: "User not found" });
+
+    if (req.body.name) user.name = req.body.name;
+    if (req.body.phone !== undefined) user.phone = req.body.phone;
+    await userRepo.save(user);
+
+    const org = await orgRepo.findOne({ where: { owner_user_id: req.user.id } });
+    if (org) {
+      if (req.body.organizationName) org.name = req.body.organizationName;
+      if (req.body.city) org.city = req.body.city;
+      if (req.body.address !== undefined) org.address = req.body.address;
+      await orgRepo.save(org);
+    }
+
+    res.json({ message: "Profile updated", user: { id: user.id, name: user.name, phone: user.phone, role: user.role } });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 export default router;

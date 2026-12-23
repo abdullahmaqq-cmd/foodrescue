@@ -14,6 +14,7 @@ function Layout() {
           <NavLink to="/donations" className="nav-link">Donations</NavLink>
           {user && <NavLink to="/pickups" className="nav-link">Pickups</NavLink>}
           {user && <NavLink to="/notifications" className="nav-link">Notifications</NavLink>}
+          {user && <NavLink to="/profile" className="nav-link">Profile</NavLink>}
           {user && user.role === 'admin' && <NavLink to="/admin" className="nav-link">Admin</NavLink>}
           {user ? (
             <>
