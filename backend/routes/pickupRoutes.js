@@ -27,11 +27,33 @@ function formatPickup(p) {
     allocationId: p.allocation_id,
     donationId: donation?.id || null,
     donationTitle: donation?.food_name || "Donation",
+    donorId: donation?.created_by || null,
+    donorName: donation?.donor_org?.name || "Donor",
+    pickupAddress: donation?.pickup_address || "",
+    city: donation?.city || "Lahore",
+    latitude: donation?.latitude ?? 31.5204,
+    longitude: donation?.longitude ?? 74.3587,
     ngoName: req?.ngo_org?.name || "NGO",
+    beneficiaryOwnerId: req?.ngo_org?.owner_user_id || null,
+    beneficiaryAddress: req?.ngo_org?.address || "",
+    beneficiaryCity: req?.ngo_org?.city || donation?.city || "Lahore",
+    beneficiaryLat: req?.ngo_org?.latitude ?? 31.5204,
+    beneficiaryLng: req?.ngo_org?.longitude ?? 74.3587,
     requestedKg: p.allocation?.allocated_quantity || 0,
+    volunteerId: p.volunteer_id || null,
     volunteerName: p.volunteer?.user?.name || null,
+    volunteerLat: p.volunteer?.base_latitude ?? 31.5204,
+    volunteerLng: p.volunteer?.base_longitude ?? 74.3587,
     beneficiaryName: p.beneficiary?.name || "Direct Distribution",
     status: p.status,
+    volunteerRequestStatus: p.volunteer_request_status || null,
+    donorStatus: p.donor_status || null,
+    volunteerStatus: p.volunteer_status || null,
+    beneficiaryStatus: p.beneficiary_status || null,
+    isOnTheWay:
+      p.donor_status === "handed_over" &&
+      (p.volunteer_status === "picked_up" || p.volunteer_status === "delivered") &&
+      p.beneficiary_status !== "received",
     scheduledStart: p.scheduled_start,
     scheduledEnd: p.scheduled_end,
     pickupProofUrl: pickupProof?.file_url || null,
@@ -51,6 +73,7 @@ router.get("/", authMiddleware, async (req, res) => {
         "allocation",
         "allocation.request",
         "allocation.request.donation",
+        "allocation.request.donation.donor_org",
         "allocation.request.ngo_org",
         "volunteer",
         "volunteer.user",
@@ -129,6 +152,226 @@ router.post("/", authMiddleware, requireRoles("ngo", "admin"), async (req, res) 
   }
 });
 
+// Volunteer requests to deliver a pickup (goes to Admin for allocation)
+router.patch("/:id/volunteer", authMiddleware, requireRoles("volunteer"), async (req, res) => {
+  try {
+    const pickupRepo = AppDataSource.getRepository("Pickup");
+    const volRepo = AppDataSource.getRepository("Volunteer");
+    const userRepo = AppDataSource.getRepository("User");
+
+    const p = await pickupRepo.findOne({
+      where: { id: Number(req.params.id) },
+      relations: ["allocation", "allocation.request", "allocation.request.donation", "allocation.request.ngo_org"]
+    });
+    if (!p) return res.status(404).json({ error: "Pickup not found" });
+    if (!['Requested', 'Accepted'].includes(p.status) || p.volunteer_request_status === "approved") {
+      return res.status(400).json({ error: "A volunteer is already allocated to this delivery" });
+    }
+    if (p.volunteer_request_status === "pending") {
+      return res.status(400).json({ error: "A volunteer request is already pending admin approval for this delivery" });
+    }
+
+    let vol = await volRepo.findOne({ where: { user_id: req.user.id } });
+    if (!vol) {
+      vol = await volRepo.save(volRepo.create({
+        user_id: req.user.id,
+        vehicle_type: "Bike/Car",
+        is_available: true
+      }));
+    }
+
+    p.volunteer_id = vol.id;
+    p.volunteer_request_status = "pending";
+    const saved = await pickupRepo.save(p);
+
+    await addAuditLog({
+      actorId: req.user.id,
+      entityType: "pickup",
+      entityId: saved.id,
+      oldValue: "Requested",
+      newValue: `VolunteerRequested:${req.user.name}`
+    });
+
+    const donation = p.allocation?.request?.donation;
+    const allUsers = await userRepo.find();
+    for (const u of allUsers.filter((x) => x.role === "admin")) {
+      await addNotification(u.id, `Volunteer ${req.user.name} requested to deliver "${donation?.food_name}".`, "pickup");
+    }
+
+    res.json({ message: "Volunteer request sent to Admin for allocation", data: saved });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Admin approves (allocates) or rejects a volunteer's delivery request
+router.patch("/:id/volunteer/decide", authMiddleware, requireRoles("admin"), async (req, res) => {
+  try {
+    const { action } = req.body;
+    if (!["approve", "reject"].includes(action)) {
+      return res.status(400).json({ error: "Action must be 'approve' or 'reject'" });
+    }
+
+    const pickupRepo = AppDataSource.getRepository("Pickup");
+    const p = await pickupRepo.findOne({
+      where: { id: Number(req.params.id) },
+      relations: ["allocation", "allocation.request", "allocation.request.donation", "allocation.request.ngo_org", "volunteer", "volunteer.user"]
+    });
+    if (!p) return res.status(404).json({ error: "Pickup not found" });
+    if (p.volunteer_request_status !== "pending") {
+      return res.status(400).json({ error: "No pending volunteer request for this pickup" });
+    }
+
+    const donation = p.allocation?.request?.donation;
+    const volunteerUserId = p.volunteer?.user_id;
+    const volunteerName = p.volunteer?.user?.name || "Volunteer";
+
+    if (action === "reject") {
+      p.volunteer_id = null;
+      p.volunteer_request_status = null;
+      const saved = await pickupRepo.save(p);
+
+      await addAuditLog({
+        actorId: req.user.id,
+        entityType: "pickup",
+        entityId: saved.id,
+        oldValue: `VolunteerRequested:${volunteerName}`,
+        newValue: "VolunteerRejected"
+      });
+      if (volunteerUserId) {
+        await addNotification(volunteerUserId, `Your request to deliver "${donation?.food_name}" was rejected by Admin.`, "pickup");
+      }
+      return res.json({ message: "Volunteer request rejected", data: saved });
+    }
+
+    // Approve and allocate to the volunteer
+    p.volunteer_request_status = "approved";
+    p.status = "Assigned";
+    const saved = await pickupRepo.save(p);
+
+    await addAuditLog({
+      actorId: req.user.id,
+      entityType: "pickup",
+      entityId: saved.id,
+      oldValue: `VolunteerRequested:${volunteerName}`,
+      newValue: `Assigned:${volunteerName}`
+    });
+
+    const beneficiaryOwnerId = p.allocation?.request?.ngo_org?.owner_user_id;
+    if (volunteerUserId) {
+      await addNotification(volunteerUserId, `Admin allocated delivery of "${donation?.food_name}" to you! Check your Deliveries page.`, "pickup");
+    }
+    if (beneficiaryOwnerId) {
+      await addNotification(beneficiaryOwnerId, `Volunteer ${volunteerName} was allocated to deliver "${donation?.food_name}".`, "pickup");
+    }
+    if (donation?.created_by) {
+      await addNotification(donation.created_by, `Volunteer ${volunteerName} will pick up "${donation?.food_name}".`, "pickup");
+    }
+
+    res.json({ message: `Delivery allocated to ${volunteerName}`, data: saved });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Donor confirms handover to volunteer (donor only, allowed once a volunteer is assigned)
+router.patch("/:id/handover", authMiddleware, requireRoles("donor"), async (req, res) => {
+  try {
+    const pickupRepo = AppDataSource.getRepository("Pickup");
+    const p = await pickupRepo.findOne({
+      where: { id: Number(req.params.id) },
+      relations: ["allocation", "allocation.request", "allocation.request.donation", "allocation.request.ngo_org", "volunteer"]
+    });
+    if (!p) return res.status(404).json({ error: "Pickup not found" });
+    if (!p.volunteer_id) {
+      return res.status(400).json({ error: "Cannot handover until a volunteer is assigned to this request" });
+    }
+    if (req.user.role !== "admin" && p.allocation?.request?.donation?.created_by !== req.user.id) {
+      return res.status(403).json({ error: "Only the donor of this donation can mark handover" });
+    }
+
+    p.donor_status = "handed_over";
+    const saved = await pickupRepo.save(p);
+
+    await addAuditLog({
+      actorId: req.user.id,
+      entityType: "pickup",
+      entityId: saved.id,
+      oldValue: "donor:pending",
+      newValue: "donor:handed_over"
+    });
+
+    const donationTitle = p.allocation?.request?.donation?.food_name || "Donation";
+    if (p.volunteer?.user_id) {
+      await addNotification(p.volunteer.user_id, `Donor marked handover for "${donationTitle}".`, "pickup");
+    }
+    const benOwnerId = p.allocation?.request?.ngo_org?.owner_user_id;
+    if (benOwnerId && (p.volunteer_status === "picked_up" || p.volunteer_status === "delivered")) {
+      await addNotification(benOwnerId, `Your delivery "${donationTitle}" is on the way!`, "pickup");
+    }
+
+    res.json({ message: "Marked as handed over to volunteer", data: saved });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Beneficiary / NGO confirms delivery received (auto-completes if volunteer already marked Delivered)
+router.patch("/:id/received", authMiddleware, requireRoles("beneficiary", "ngo"), async (req, res) => {
+  try {
+    const pickupRepo = AppDataSource.getRepository("Pickup");
+    const p = await pickupRepo.findOne({
+      where: { id: Number(req.params.id) },
+      relations: ["allocation", "allocation.request", "allocation.request.donation", "allocation.request.ngo_org", "volunteer"]
+    });
+    if (!p) return res.status(404).json({ error: "Pickup not found" });
+
+    if (p.donor_status !== "handed_over" || !["picked_up", "delivered"].includes(p.volunteer_status)) {
+      return res.status(400).json({ error: "Delivery can only be marked received after donor handover and volunteer pickup" });
+    }
+    if (req.user.role !== "admin" && p.allocation?.request?.ngo_org?.owner_user_id !== req.user.id) {
+      return res.status(403).json({ error: "Only the requesting beneficiary/NGO can mark this received" });
+    }
+
+    p.beneficiary_status = "received";
+    const oldStatus = p.status;
+
+    // Auto-complete when BOTH volunteer is delivered and beneficiary is received
+    if (p.volunteer_status === "delivered") {
+      p.status = "Completed";
+      p.completed_at = new Date();
+      p.acknowledgment_code = `FR-ACK-${p.id}-${Date.now().toString().slice(-4)}`;
+    }
+
+    const saved = await pickupRepo.save(p);
+    await addAuditLog({
+      actorId: req.user.id,
+      entityType: "pickup",
+      entityId: saved.id,
+      oldValue: oldStatus,
+      newValue: saved.status === "Completed" ? "Completed" : "beneficiary:received"
+    });
+
+    const donationTitle = p.allocation?.request?.donation?.food_name || "Donation";
+    if (p.volunteer?.user_id) {
+      await addNotification(
+        p.volunteer.user_id,
+        saved.status === "Completed"
+          ? `Delivery "${donationTitle}" is Completed! Both you and beneficiary confirmed.`
+          : `Beneficiary confirmed receiving "${donationTitle}".`,
+        "pickup"
+      );
+    }
+
+    res.json({
+      message: saved.status === "Completed" ? "Marked received — Delivery Completed!" : "Marked as received",
+      data: saved
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // Update pickup workflow status
 router.patch("/:id/status", authMiddleware, async (req, res) => {
   try {
@@ -138,13 +381,38 @@ router.patch("/:id/status", authMiddleware, async (req, res) => {
     }
 
     const pickupRepo = AppDataSource.getRepository("Pickup");
-    const p = await pickupRepo.findOne({ where: { id: Number(req.params.id) } });
+    const p = await pickupRepo.findOne({
+      where: { id: Number(req.params.id) },
+      relations: ["allocation", "allocation.request", "allocation.request.donation", "allocation.request.ngo_org"]
+    });
     if (!p) return res.status(404).json({ error: "Pickup not found" });
 
     const oldStatus = p.status;
+    if (oldStatus === "Completed") {
+      return res.status(400).json({ error: "Delivery is already Completed and its status cannot be changed" });
+    }
+    if ((status === "Collected" || status === "Delivered") && req.user.role !== "volunteer") {
+      return res.status(403).json({ error: "Only the volunteer can mark a delivery as Picked Up or Delivered" });
+    }
     p.status = status;
-    if (status === "Collected") p.collected_at = new Date();
-    if (status === "Delivered") p.delivered_at = new Date();
+    if (status === "Collected") {
+      p.collected_at = new Date();
+      p.volunteer_status = "picked_up";
+      const benOwnerId = p.allocation?.request?.ngo_org?.owner_user_id;
+      if (benOwnerId && p.donor_status === "handed_over") {
+        await addNotification(benOwnerId, `Your delivery "${p.allocation?.request?.donation?.food_name}" is on the way!`, "pickup");
+      }
+    }
+    if (status === "Delivered") {
+      p.delivered_at = new Date();
+      p.volunteer_status = "delivered";
+      // Auto-complete when BOTH volunteer is delivered and beneficiary is received
+      if (p.beneficiary_status === "received") {
+        p.status = "Completed";
+        p.completed_at = new Date();
+        p.acknowledgment_code = `FR-ACK-${p.id}-${Date.now().toString().slice(-4)}`;
+      }
+    }
     if (status === "Completed") {
       p.completed_at = new Date();
       p.acknowledgment_code = `FR-ACK-${p.id}-${Date.now().toString().slice(-4)}`;
@@ -158,17 +426,20 @@ router.patch("/:id/status", authMiddleware, async (req, res) => {
       entityType: "pickup",
       entityId: saved.id,
       oldValue: oldStatus,
-      newValue: status
+      newValue: saved.status
     });
 
-    res.json({ message: "Status updated", data: saved });
+    res.json({
+      message: saved.status === "Completed" ? "Delivery Completed!" : "Status updated",
+      data: saved
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-// Upload pickup or delivery proof into delivery_proofs table
-router.post("/:id/proof", authMiddleware, upload.single("proof"), async (req, res) => {
+// Upload pickup or delivery proof into delivery_proofs table (volunteer only)
+router.post("/:id/proof", authMiddleware, requireRoles("volunteer"), upload.single("proof"), async (req, res) => {
   try {
     if (!req.file) return res.status(400).json({ error: "Proof image is required" });
     const proof_type = req.body.type === "delivery" ? "delivery" : "pickup";
@@ -239,22 +510,6 @@ router.get("/volunteer/route", authMiddleware, async (req, res) => {
     }
 
     res.json({ totalStops: ordered.length, totalDistanceKm: Number(totalDistanceKm.toFixed(2)), route: ordered });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// List volunteers & availability (Module 3 - Taha)
-router.get("/volunteers", authMiddleware, async (req, res) => {
-  try {
-    const vols = await AppDataSource.getRepository("Volunteer").find({ relations: ["user"] });
-    res.json(vols.map((v) => ({
-      id: v.id,
-      userId: v.user_id,
-      name: v.user?.name || "Volunteer",
-      vehicleType: v.vehicle_type,
-      isAvailable: v.is_available
-    })));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

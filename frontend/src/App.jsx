@@ -10,6 +10,8 @@ import Pickups from './pages/Pickups';
 import Admin from './pages/Admin';
 import Notifications from './pages/Notifications';
 import Profile from './pages/Profile';
+import Beneficiary from './pages/Beneficiary';
+import Volunteer from './pages/Volunteer';
 
 function App() {
   return (
@@ -19,8 +21,10 @@ function App() {
           <Route path="/" element={<Layout />}>
             <Route index element={<Home />} />
             <Route path="login" element={<Login />} />
-            <Route path="donations" element={<Donations />} />
-            <Route path="pickups" element={<PrivateRoute><Pickups /></PrivateRoute>} />
+            <Route path="donations" element={<PrivateRoute disallowRoles={['volunteer']}><Donations /></PrivateRoute>} />
+            <Route path="beneficiary" element={<PrivateRoute><Beneficiary /></PrivateRoute>} />
+            <Route path="volunteer" element={<PrivateRoute><Volunteer /></PrivateRoute>} />
+            <Route path="pickups" element={<PrivateRoute disallowRoles={['donor', 'ngo', 'admin', 'beneficiary']}><Pickups /></PrivateRoute>} />
             <Route path="notifications" element={<PrivateRoute><Notifications /></PrivateRoute>} />
             <Route path="profile" element={<PrivateRoute><Profile /></PrivateRoute>} />
             <Route path="admin" element={<PrivateRoute><Admin /></PrivateRoute>} />

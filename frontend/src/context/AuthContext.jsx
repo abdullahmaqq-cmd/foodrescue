@@ -45,7 +45,7 @@ export function AuthProvider({ children }) {
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Registration failed');
-    saveAuth(data.token, data.user);
+    // Do not auto-login after registration; user should log in explicitly
     return data.user;
   }
 

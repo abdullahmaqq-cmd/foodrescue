@@ -9,6 +9,7 @@ const router = express.Router();
 router.get("/public-impact", async (req, res) => {
   try {
     const donations = await AppDataSource.getRepository("Donation").find();
+    const donationRequests = await AppDataSource.getRepository("DonationRequest").find();
     const pickups = await AppDataSource.getRepository("Pickup").find({ relations: ["allocation"] });
     const orgs = await AppDataSource.getRepository("Organization").find();
     const vols = await AppDataSource.getRepository("Volunteer").find();
@@ -26,6 +27,9 @@ router.get("/public-impact", async (req, res) => {
     res.json({
       totalDonations: donations.length,
       activeDonations: donations.filter((d) => d.status === "available").length,
+      totalRequests: donationRequests.length,
+      approvedRequests: donationRequests.filter((r) => r.status === "approved").length,
+      completedDeliveries: completedPickups.length,
       urgentExpiries,
       totalKgPosted: Number(totalKgPosted.toFixed(1)),
       totalKgRescued: Number(totalKgRescued.toFixed(1)),

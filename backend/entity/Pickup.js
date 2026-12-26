@@ -11,6 +11,10 @@ export const Pickup = new EntitySchema({
     scheduled_start: { type: "timestamp", nullable: true },
     scheduled_end: { type: "timestamp", nullable: true },
     status: { type: "varchar", default: "Requested" }, // Requested, Accepted, Assigned, Collected, Delivered, Completed, Cancelled, Failed
+    volunteer_request_status: { type: "varchar", nullable: true }, // pending, approved, rejected
+    donor_status: { type: "varchar", nullable: true }, // handed_over
+    volunteer_status: { type: "varchar", nullable: true }, // picked_up, delivered
+    beneficiary_status: { type: "varchar", nullable: true }, // received
     cancel_reason: { type: "varchar", nullable: true },
     failed_reason: { type: "varchar", nullable: true },
     collected_at: { type: "timestamp", nullable: true },
