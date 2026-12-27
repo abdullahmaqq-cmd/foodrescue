@@ -9,3 +9,5 @@ backend/uploads/
 .DS_Store
 .neon
 .env.local
+AGENTS.md
+agents.md
